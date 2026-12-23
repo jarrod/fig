@@ -31,7 +31,7 @@ const fail = (msg) => problems.includes(msg) || problems.push(msg);
 let tiny = 0;
 
 for (const key of ['id', 'kind', 'name', 'describe', 'draw']) if (!(key in design)) fail(`missing export field "${key}"`);
-if (!['solid', 'line'].includes(design.kind)) fail(`kind must be 'solid' or 'line', got ${design.kind}`);
+if (!['shape', 'solid', 'line', 'orbit', 'particle'].includes(design.kind)) fail(`kind must be 'shape', 'solid', 'line', 'orbit' or 'particle', got ${design.kind}`);
 
 const seeds = Array.from({ length: 40 }, (_, i) => 1 + i * 241);
 const flat = (faces) => faces.flatMap((f) => f.p.flat());
@@ -44,7 +44,9 @@ for (const detail of [1, 5, 10]) {
     if (!a.faces.length) empty++;
     for (const f of a.faces) {
       if (!Array.isArray(f.p) || !f.p.length) fail('a face with no points');
-      else if (f.p.length < 2) tiny++;
+      else if (f.dot) {
+        if (!Number.isFinite(f.rad) || f.rad <= 0) fail(`seed ${seed} detail ${detail}: dot with invalid radius`);
+      } else if (f.p.length < 2) tiny++;
       if (f.p.some((q) => !Number.isFinite(q[0]) || !Number.isFinite(q[1]))) fail(`seed ${seed} detail ${detail}: non-finite point`);
       if (typeof f.g !== 'number') fail(`seed ${seed}: face without a numeric g`);
     }

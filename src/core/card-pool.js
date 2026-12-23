@@ -51,11 +51,15 @@ function workers() {
   return pool;
 }
 
+// Extra window after pause so the worker keeps painting while the line colour
+// eases smoothly back from brand magenta to grey.
+const FADE_MS = 450;
+
 function tick(now) {
   raf = 0;
   const due = new Map();
   for (const [id, card] of cards) {
-    if (!card.active) continue;
+    if (!card.active && now >= (card.fadeUntil ?? 0)) continue;
     if (!due.has(card.worker)) due.set(card.worker, []);
     due.get(card.worker).push(id);
   }
@@ -96,13 +100,16 @@ export function resize(id, width, height) {
   cards.get(id)?.worker.send({ type: 'size', id, width, height });
 }
 
-// Plays or pauses a card's animation. A paused card keeps its place.
+// Plays or pauses a card's animation. A paused card keeps its place and eases
+// its vibrant colour back to grey.
 export function animate(id, on) {
   const card = cards.get(id);
   if (!card || card.active === on) return;
+  const now = performance.now();
   card.active = on;
-  card.worker.send({ type: on ? 'play' : 'pause', id, now: performance.now() });
-  if (on && !raf) raf = requestAnimationFrame(tick);
+  if (!on) card.fadeUntil = now + FADE_MS;
+  card.worker.send({ type: on ? 'play' : 'pause', id, now });
+  if (!raf) raf = requestAnimationFrame(tick);
 }
 
 export function disconnect(id) {

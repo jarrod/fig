@@ -110,11 +110,17 @@ export default {
       const head = lerp(line[last], line[last + 1], frac);
       return line.map((q, i) => (i <= last ? q : head));
     };
-    sim.traces.forEach((line, k) => out.push({ g: k, r: false, open: true, p: cut(line) }));
-    // The first pendulum's arms where its tip has reached.
+    sim.traces.forEach((line, k) =>
+      out.push({ g: k, r: false, open: true, opacity: k === 0 ? 1 : Math.max(0.32, 0.7 - k * 0.18), weight: k === 0 ? 1.1 : 0.85, p: cut(line) }),
+    );
+    // The first pendulum's arms and bob markers where its tip has reached.
     const pivot = lerp(sim.arm[last][0], sim.arm[last + 1][0], frac);
     const elbow = lerp(sim.arm[last][1], sim.arm[last + 1][1], frac);
-    out.push({ g: count, r: false, open: true, p: [pivot, elbow, lerp(sim.traces[0][last], sim.traces[0][last + 1], frac)] });
+    const bob = lerp(sim.traces[0][last], sim.traces[0][last + 1], frac);
+    out.push({ g: count, r: false, open: true, weight: 1.4, p: [pivot, elbow, bob] });
+    out.push({ g: count + 1, dot: true, rad: 0.18, p: [pivot] });
+    out.push({ g: count + 2, dot: true, rad: 0.2, p: [elbow] });
+    out.push({ g: count + 3, dot: true, solid: true, rad: 0.26, p: [bob] });
     return { count, nudge: ['a tenth', 'a fifth', 'half'][pick], steps, split: sim.split };
   },
 };

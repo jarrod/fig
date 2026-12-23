@@ -99,16 +99,17 @@ export default {
       const curve = [];
       for (let i = 0; i <= count; i++) curve.push(sumAt(terms, (i / count) * TAU, time, 1 - j * shrink));
       if (second) second.phi = phi0;
-      out.push({ g: j, r: false, open: true, p: curve });
+      out.push({ g: j, r: false, open: true, opacity: j === 0 ? 0.95 : Math.max(0.28, 0.72 - j * 0.16), weight: j === 0 ? 1.1 : 0.85, p: curve });
     }
 
     // The mechanism at the pen of the outer copy, which goes once round per
-    // loop: the arms from the end of the base arm to the pen, and the small
-    // circles near the pen. The large circles add nothing the curve doesn't show.
+    // loop: the arms from the end of the base arm to the pen, the small
+    // circles near the pen, pivot rings, and a solid pen-tip marker.
     const s = time;
     let cx = 0;
     let cy = 0;
     const arms = [];
+    const joints = [];
     terms.forEach((t, j) => {
       const a = t.k * s + t.phi + t.rate * time;
       if (!t.base && t.c < 0.15) {
@@ -117,15 +118,25 @@ export default {
           const b = (i / RING) * TAU;
           ring.push([cx + t.c * Math.cos(b), cy + t.c * Math.sin(b)]);
         }
-        out.push({ g: copies + j, r: false, open: true, p: ring });
+        out.push({ g: copies + j, r: false, open: true, opacity: 0.48, dash: '2 2', p: ring });
       }
       cx += t.c * Math.cos(a);
       cy += t.c * Math.sin(a);
-      if (t.base) arms.length = 0;
+      if (t.base) {
+        arms.length = 0;
+        joints.length = 0;
+      }
       arms.push([cx, cy]);
+      joints.push([cx, cy]);
     });
     if (arms.length < 2) arms.unshift([0, 0]);
-    out.push({ g: copies + terms.length, r: false, open: true, p: arms });
+    out.push({ g: copies + terms.length, r: false, open: true, weight: 1.35, opacity: 0.95, p: arms });
+    for (let j = 0; j < joints.length - 1; j++) {
+      out.push({ g: copies + terms.length + 1, dot: true, rad: 0.022, p: [joints[j]] });
+    }
+    if (joints.length) {
+      out.push({ g: copies + terms.length + 2, dot: true, solid: true, rad: 0.032, p: [joints.at(-1)] });
+    }
 
     // Crossings of the outer copy at time 0, counted on up to 400 points.
     const key = `${detail}|${terms.map((t) => `${t.k},${t.c},${t.phi}`).join(';')}`;

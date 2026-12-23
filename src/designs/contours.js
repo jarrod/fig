@@ -4,9 +4,10 @@ export default {
   id: 'contours',
   kind: 'solid',
 
-  describe({ lobing }) {
+  describe({ layers, lobing, height, freq, topRatio }) {
     const edge = lobing < 0.05 ? 'gently wavy' : lobing < 0.1 ? 'wavy' : 'deeply lobed';
-    return `Each layer traces one contour of seeded noise around a peak, inside the one below. The base outline is ${edge}.`;
+    const profile = topRatio > 0.35 ? 'broad-topped' : topRatio > 0.2 ? 'rounded' : 'sharply peaked';
+    return `${layers} stacked noise contours rising ${height.toFixed(1)} units to a ${profile} summit, sampled at frequency ${freq.toFixed(2)}. The base outline is ${edge} (${Math.round(lobing * 100)}% deviation from circular).`;
   },
 
   name: () => 'Perlin contours',
@@ -44,6 +45,6 @@ export default {
       out.push({ g: k, r: false, p: ring((k + 0.7) * thick) });
       prev = r;
     }
-    return { lobing: baseLobing };
+    return { layers, lobing: baseLobing, height, freq, topRatio: prev[0] / radius };
   },
 };

@@ -66,16 +66,38 @@ const along = ([x, y]) => {
   return 0.5 * Math.log(n / d);
 };
 
-// Points on the geodesic from a to b in the disc.
+// Points on the geodesic from a to b in the disc (inlined, minimal allocs).
 function geodesic(a, b, n) {
-  // Move a to the centre, where the geodesic is straight, then back.
-  const [ax, ay] = a;
-  const to = [1 / Math.sqrt(1 - ax * ax - ay * ay), 0, -ax / Math.sqrt(1 - ax * ax - ay * ay), -ay / Math.sqrt(1 - ax * ax - ay * ay)];
-  const back = inverse(to);
-  const [bx, by] = apply(to, b);
-  const pts = [a];
-  for (let i = 1; i < n; i++) pts.push(apply(back, [(bx * i) / n, (by * i) / n]));
-  pts.push(b);
+  const ax = a[0];
+  const ay = a[1];
+  const bx = b[0];
+  const by = b[1];
+  const k = 1 / Math.sqrt(1 - ax * ax - ay * ay);
+  const br = -ax * k;
+  const bi = -ay * k;
+  // Move b into the frame where a sits at the origin.
+  let nx = k * bx + br;
+  let ny = k * by + bi;
+  let dx = br * bx + bi * by + k;
+  let dy = br * by - bi * bx;
+  let m = dx * dx + dy * dy;
+  const ux = (nx * dx + ny * dy) / m;
+  const uy = (ny * dx - nx * dy) / m;
+  // Back transform has negated br, bi.
+  const pts = new Array(n + 1);
+  pts[0] = a;
+  for (let i = 1; i < n; i++) {
+    const t = i / n;
+    const tx = ux * t;
+    const ty = uy * t;
+    nx = k * tx - br;
+    ny = k * ty - bi;
+    dx = -br * tx - bi * ty + k;
+    dy = -br * ty + bi * tx;
+    m = dx * dx + dy * dy;
+    pts[i] = [(nx * dx + ny * dy) / m, (ny * dx - nx * dy) / m];
+  }
+  pts[n] = b;
   return pts;
 }
 
@@ -314,14 +336,26 @@ export default {
     const sn = Math.sin(tilt);
     const turn = ([x, y]) => [x * c - y * sn, x * sn + y * c];
     const maps = new Map();
+    const slideAndTurn = (t, [x, y]) => {
+      const dx = 1 + t * x;
+      const dy = t * y;
+      const m = dx * dx + dy * dy;
+      const nx = x + t;
+      const sx = (nx * dx + y * dy) / m;
+      const sy = (y * dx - nx * dy) / m;
+      return [sx * c - sy * sn, sx * sn + sy * c];
+    };
     let edges = 0;
     let extra = 0;
     for (const slot of slots) {
       const k = slot.k + dir * s;
-      if (!maps.has(k)) maps.set(k, slide(k * step));
-      const f = maps.get(k);
-      const a = f(slot.a);
-      const b = f(slot.b);
+      let t = maps.get(k);
+      if (t === undefined) {
+        t = Math.tanh((k * step) / 2);
+        maps.set(k, t);
+      }
+      const a = slideAndTurn(t, slot.a);
+      const b = slideAndTurn(t, slot.b);
       const len = Math.hypot(a[0] - b[0], a[1] - b[1]);
       // Every slot is drawn at every time, so the faces keep their order
       // through the loop. One too small to see slides onto the rim and
@@ -330,16 +364,15 @@ export default {
       const least = slot.kind ? cut * DECOR_CUT : cut;
       if (len < least) {
         const w = Math.max(0, (2 * len) / least - 1);
-        const fold = ([x, y]) => {
-          const r = Math.hypot(x, y);
-          const m = w + (1 - w) / r;
-          return turn([x * m, y * m]);
-        };
-        out.push({ g: slot.kind, r: false, open: true, p: [fold(a), fold(b)] });
+        const ra = Math.hypot(a[0], a[1]);
+        const rb = Math.hypot(b[0], b[1]);
+        const ma = w + (1 - w) / ra;
+        const mb = w + (1 - w) / rb;
+        out.push({ g: slot.kind, r: false, open: true, p: [[a[0] * ma, a[1] * ma], [b[0] * mb, b[1] * mb]] });
         continue;
       }
-      const n = Math.max(1, Math.min(16, Math.ceil((len * DISC_PX) / 9)));
-      out.push({ g: slot.kind, r: false, open: true, p: (n === 1 ? [a, b] : geodesic(a, b, n)).map(turn) });
+      const n = Math.max(1, Math.min(12, Math.ceil((len * DISC_PX) / 11)));
+      out.push({ g: slot.kind, r: false, open: true, p: n === 1 ? [a, b] : geodesic(a, b, n) });
       if (slot.kind) extra++;
       else edges++;
     }

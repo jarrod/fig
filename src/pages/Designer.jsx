@@ -47,7 +47,7 @@ function readSettings(params) {
   return {
     seed: Math.round(clamp(num('seed'), 1, 99999, randomSeed())),
     detail: Math.round(clamp(num('detail'), 1, 10, 5)),
-    animate: params.get('animate') === '1',
+    animate: params.get('animate') !== '0',
     frame: isFrame(params.get('frame')) ? params.get('frame') : DEFAULT_FRAME,
     speed: clamp(num('speed'), 0.25, 2, 1),
     style: {
@@ -61,7 +61,7 @@ function readSettings(params) {
 
 function writeUrl(design, s) {
   const params = new URLSearchParams({ d: design.id, seed: s.seed, detail: s.detail });
-  if (s.animate) params.set('animate', '1');
+  if (!s.animate) params.set('animate', '0');
   if (s.speed !== 1) params.set('speed', s.speed);
   if (design.framed && s.frame !== DEFAULT_FRAME) params.set('frame', s.frame);
   if (s.style.line !== DEFAULT_STYLE.line) params.set('line', s.style.line);
@@ -179,16 +179,14 @@ export default function Designer({ design, params }) {
     const group = preview.current?.querySelector('svg > g');
     if (!s.animate || reducedMotion.matches || !group || !faceCount) return;
     const box = fitDesign(design, s.seed, s.detail, true, s.frame);
-    const lineWidth = (s.style.width * 0.72).toFixed(2);
     let frame = 0;
     const tick = (now) => {
-      updatePaths(group, build(design, s.seed, s.detail, ((now % loopLength) / loopLength) * TAU, s.frame).faces, box);
-      for (const path of group.querySelectorAll('path.line')) path.setAttribute('stroke-width', lineWidth);
+      updatePaths(group, build(design, s.seed, s.detail, ((now % loopLength) / loopLength) * TAU, s.frame).faces, box, s.style);
       frame = requestAnimationFrame(tick);
     };
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
-  }, [design, s.seed, s.detail, s.frame, s.animate, s.style.width, svg, faceCount, loopLength]);
+  }, [design, s.seed, s.detail, s.frame, s.animate, s.style, svg, faceCount, loopLength]);
 
   const frameTag = design.framed && s.frame !== DEFAULT_FRAME ? `-${s.frame}` : '';
   const filename = (suffix = '') => `${design.id}-${s.seed}${frameTag}${suffix}.svg`;
@@ -354,7 +352,7 @@ export default function Designer({ design, params }) {
                   onCheckedChange={(transparent) => setStyle({ transparent })}
                 />
               </Row>
-              {s.style.transparent && design.kind === 'solid' && (
+              {s.style.transparent && (design.kind === 'solid' || design.kind === 'shape') && (
                 <p className="text-xs text-muted-foreground">
                   Solid shapes stay filled with the background colour, because the fill is what hides the lines behind
                   them.

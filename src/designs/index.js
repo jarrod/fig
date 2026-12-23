@@ -1,6 +1,41 @@
-// Every design in gallery order: solids first, then line drawings.
+// Every design in gallery order: shapes, orbits, particles, solids, then lines.
 // Each module exports { id, kind, name, describe, draw }, and optionally
 // loopSeconds and framed. To add a design, import it here and add it to the list.
+import rotate from './rotate.js';
+import grow from './grow.js';
+import shapeset from './shapeset.js';
+import kepler from './kepler.js';
+import choreography from './choreography.js';
+import binary from './binary.js';
+import lagrange from './lagrange.js';
+import brachistochrone from './brachistochrone.js';
+import lensing from './lensing.js';
+import linkages from './linkages.js';
+import galaxy from './galaxy.js';
+import curlstream from './curlstream.js';
+import phyllopulse from './phyllopulse.js';
+import wavedots from './wavedots.js';
+import constellation from './constellation.js';
+import pendulumwave from './pendulumwave.js';
+import doppler from './doppler.js';
+import doubleslit from './doubleslit.js';
+import normalmodes from './normalmodes.js';
+import lloyd from './lloyd.js';
+import primespiral from './primespiral.js';
+import kuramoto from './kuramoto.js';
+import sandpile from './sandpile.js';
+import moire from './moire.js';
+import polytope4d from './polytope4d.js';
+import harmonics3d from './harmonics3d.js';
+import nonorientable from './nonorientable.js';
+import geodesic from './geodesic.js';
+import lissajousgrid from './lissajousgrid.js';
+import fourierstack from './fourierstack.js';
+import zetaspiral from './zetaspiral.js';
+import voronoidelaunay from './voronoidelaunay.js';
+import sortnet from './sortnet.js';
+import mazewave from './mazewave.js';
+import apollonianflow from './apollonianflow.js';
 import plates from './plates.js';
 import towers from './towers.js';
 import terraces from './terraces.js';
@@ -55,6 +90,28 @@ import standardmap from './standardmap.js';
 // Designs that draw several types are split into one card per type, so a
 // new seed only varies the drawing within its type (see pinned.js).
 export const DESIGNS = [
+  rotate,
+  grow,
+  shapeset,
+  kepler,
+  choreography,
+  binary,
+  lagrange,
+  brachistochrone,
+  lensing,
+  linkages,
+  galaxy,
+  curlstream,
+  phyllopulse,
+  wavedots,
+  constellation,
+  pendulumwave,
+  doppler,
+  doubleslit,
+  normalmodes,
+  lloyd,
+  primespiral,
+  kuramoto,
   ...split(plates, 1, [['plates', 0, 1 / 3], ['damped', 1 / 3, 2 / 3], ['powerlaw', 2 / 3, 1]]),
   towers,
   terraces,
@@ -70,6 +127,7 @@ export const DESIGNS = [
   contours,
   columns,
   pillars,
+  sandpile,
   ...split(minimal, 0, [['minimal', 0, 0.45], ['scherk', 0.45, 0.75], ['enneper', 0.75, 1]]),
   ...split(attractors, 0, [['attractors', 0, 1 / 3], ['aizawa', 1 / 3, 2 / 3], ['thomas', 2 / 3, 1]]),
   flows,
@@ -111,6 +169,18 @@ export const DESIGNS = [
   ...split(billiards, 0, [['billiards', 0, 0.72], ['cardioid', 0.72, 1]]),
   ...split(fieldlines, 0, [['fieldlines', 0.3, 1], ['vortex', 0, 0.3]]),
   standardmap,
+  moire,
+  polytope4d,
+  harmonics3d,
+  nonorientable,
+  geodesic,
+  lissajousgrid,
+  fourierstack,
+  zetaspiral,
+  voronoidelaunay,
+  sortnet,
+  mazewave,
+  apollonianflow,
 ];
 
 export const DESIGN = Object.fromEntries(DESIGNS.map((d) => [d.id, d]));

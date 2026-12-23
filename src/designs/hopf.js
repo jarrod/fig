@@ -122,7 +122,7 @@ export default {
         const s1 = ((d + 0.5 - len / 2) / DASHES) * TAU;
         const p = [];
         for (let i = 0; i <= steps; i++) p.push(point(f.c, f.s0, f.phi, s1 + (len / DASHES) * TAU * (i / steps)));
-        faces.push({ g: f.b, p });
+        faces.push({ g: f.b, near, p });
       }
     }
 
@@ -144,7 +144,16 @@ export default {
     const k = 100 / Math.max((x1 - x0) / 320, (y1 - y0) / 270);
     const cx = (x0 + x1) / 2;
     const cy = (y0 + y1) / 2;
-    faces.forEach((f, i) => out.push({ g: f.g, r: false, open: true, p: flat[i].map(([x, y]) => [(x - cx) * k, (y - cy) * k]) }));
+    faces.forEach((f, i) =>
+      out.push({
+        g: f.g,
+        r: false,
+        open: true,
+        opacity: 0.28 + 0.72 * f.near,
+        weight: 0.75 + 0.5 * f.near,
+        p: flat[i].map(([x, y]) => [(x - cx) * k, (y - cy) * k]),
+      }),
+    );
 
     return {
       bands,

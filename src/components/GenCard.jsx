@@ -14,7 +14,7 @@ function CardSkeleton() {
   return (
     <div
       aria-hidden="true"
-      className="pointer-events-none absolute inset-0 flex flex-col rounded-xl border border-[#26292b] bg-[#0e1011] px-4 pt-3.5 pb-4"
+      className="pointer-events-none absolute inset-0 flex flex-col rounded-xl bg-[#0e1011] px-4 pt-3.5 pb-4"
     >
       <div className="flex h-[15px] items-center justify-between">
         <Skeleton className={`h-2.5 w-12 ${bar}`} />
