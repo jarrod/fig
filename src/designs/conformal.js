@@ -351,36 +351,62 @@ export default {
       const lg = new Float32Array(W * H);
       const ux = new Float32Array(W * H);
       const uy = new Float32Array(W * H);
-      const slopeAt = (x, y) => {
-        let dx = 0;
-        let dy = 0;
-        for (const q of pts) {
-          const ex = x - q.x;
-          const ey = y - q.y;
-          const d = ex * ex + ey * ey || 1e-12;
-          dx += (q.s * ex) / d;
-          dy -= (q.s * ey) / d;
-        }
-        return Math.hypot(dx, dy);
-      };
+      const sl = new Float32Array(W * H);
+      const nPts = pts.length;
+      const pxs = pts.map((q) => q.x);
+      const pys = pts.map((q) => q.y);
+      const pss = pts.map((q) => q.s);
       for (let j = 0; j < H; j++) {
         const y = gy(j);
+        const row = j * W;
         for (let i = 0; i < W; i++) {
           const x = gx(i);
           let l = 0;
-          let a = 0;
-          for (const q of pts) {
-            const ex = x - q.x;
-            const ey = y - q.y;
-            l += 0.5 * q.s * Math.log(ex * ex + ey * ey || 1e-12);
-            a += q.s * Math.atan2(ey, ex);
+          let dr = 0;
+          let di = 0;
+          let pr = 1;
+          let pi = 0;
+          let qr = 1;
+          let qi = 0;
+          for (let m = 0; m < nPts; m++) {
+            const ex = x - pxs[m];
+            const ey = y - pys[m];
+            const d = ex * ex + ey * ey || 1e-12;
+            const s = pss[m];
+            l += 0.5 * s * Math.log(d);
+            dr += (s * ex) / d;
+            di -= (s * ey) / d;
+            if (s > 0) {
+              const nr = pr * ex - pi * ey;
+              pi = pr * ey + pi * ex;
+              pr = nr;
+            } else {
+              const nr = qr * ex - qi * ey;
+              qi = qr * ey + qi * ex;
+              qr = nr;
+            }
           }
-          const k = j * W + i;
+          // f / |f| from numerator (pr, pi) / denominator (qr, qi) without atan2/cos/sin.
+          const ar = pr * qr + pi * qi;
+          const ai = pi * qr - pr * qi;
+          const am = Math.hypot(ar, ai) || 1;
+          const k = row + i;
           lg[k] = Math.max(-12, Math.min(12, l));
-          ux[k] = Math.cos(a);
-          uy[k] = Math.sin(a);
+          ux[k] = ar / am;
+          uy[k] = ai / am;
+          sl[k] = Math.hypot(dr, di);
         }
       }
+      const slopeAtGrid = (gx0, gy0) => {
+        const i0 = Math.max(0, Math.min(W - 2, gx0 | 0));
+        const j0 = Math.max(0, Math.min(H - 2, gy0 | 0));
+        const fx = gx0 - i0;
+        const fy = gy0 - j0;
+        const k = j0 * W + i0;
+        const a = sl[k] + (sl[k + 1] - sl[k]) * fx;
+        const b = sl[k + W] + (sl[k + W + 1] - sl[k + W]) * fx;
+        return a + (b - a) * fy || 1e-9;
+      };
       let pieces = 0;
       let thinned = 0;
       const toW = ([i, j]) => [gx(i), gy(j)];
@@ -390,7 +416,7 @@ export default {
       const emit = (line, rk, g) => {
         const boost = 2 ** rk;
         const ps = line.map(toW);
-        const sc = ps.map(([x, y]) => Math.log2((step * px * boost) / (slopeAt(x, y) * MIN_PX)));
+        const sc = line.map(([i, j]) => Math.log2((step * px * boost) / (slopeAtGrid(i, j) * MIN_PX)));
         let run = null;
         let cut = false;
         const lerp = (q) => {

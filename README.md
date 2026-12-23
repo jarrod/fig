@@ -3,9 +3,9 @@
   <img src="media/banner-light.svg" width="100%" alt="Fig: generative line drawings, exported as SVG">
 </picture>
 
-**Mathematics, drawn in line.**
+**Algorithms, in motion.**
 
-Fig is a collection of generative line drawings: minimal surfaces, strange attractors, fractals, flow fields, tilings and more. Each one is drawn by a single algorithm and grown from a seed. Find one you love, make it yours, and take it home as an SVG.
+Fig is a collection of generative line drawings, solids, orbital mechanisms, and animated particle systems: minimal surfaces, strange attractors, fractals, flow fields, tilings, 4D polytopes, spherical harmonics, mechanical linkages, Fourier waveform stacks, Riemann zeta spirals, Voronoi/Delaunay duals, sorting networks, maze wavefronts, Möbius Apollonian packings, moiré interference and more. Alongside them are isometric geometric shapes, orbital path systems (Keplerian orreries, figure-eight three-body choreographies, binary stars, Lagrange/Trojan swarms, brachistochrone races, gravitational lensing), and particle systems (density-wave spiral galaxies, streamline flows, pulsing phyllotaxis, wave lattices, orbital constellations, pendulum waves, Mach cones, double-slit interference, normal modes, Lloyd relaxation, prime spirals, and Kuramoto synchronization). Each one is drawn by a single algorithm, grown from a seed, and exported as a still or self-looping SVG.
 
 ## Why Fig exists
 

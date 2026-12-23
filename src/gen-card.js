@@ -16,7 +16,7 @@ import { HEIGHT, WIDTH } from './core/frame.js';
 
 const STYLE = `
   :host { display: block; height: 100%; }
-  .card { background: #0e1011; border: 1px solid #26292b; border-radius: 12px; padding: 14px 16px 16px; height: 100%; box-sizing: border-box; }
+  .card { background: #0e1011; border-radius: 12px; padding: 14px 16px 16px; height: 100%; box-sizing: border-box; }
   .meta { display: flex; justify-content: space-between; gap: 8px; font: 11px/1.4 ui-monospace, Menlo, monospace; color: #5e6367; }
   /* Rounded, so drawings that run edge to edge (the Fill frame) get soft corners. */
   .art { aspect-ratio: ${WIDTH} / ${HEIGHT}; margin: 2px 0 6px; border-radius: 8px; overflow: hidden; }

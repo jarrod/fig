@@ -4,8 +4,8 @@ export default {
   id: 'voxels',
   kind: 'solid',
 
-  describe: ({ levels, top, fullest }) =>
-    `Mirrored across the diagonal, reaching level ${top + 1} of ${levels}. The fullest level holds ${fullest}.`,
+  describe: ({ levels, top, fullest, total, density }) =>
+    `${total} unit cubes mirrored across the diagonal at ${Math.round(density * 100)}% fill, reaching level ${top + 1} of ${levels}. The fullest level holds ${fullest}.`,
 
   name: () => 'Mirrored random fill',
 
@@ -40,6 +40,8 @@ export default {
       levels: n,
       top: perLevel.findLastIndex((count) => count > 0),
       fullest: Math.max(...perLevel),
+      total: on.size,
+      density,
     };
   },
 };

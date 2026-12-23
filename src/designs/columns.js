@@ -4,8 +4,8 @@ export default {
   id: 'columns',
   kind: 'solid',
 
-  describe: ({ common }) =>
-    `Each column stands on the ground nearest one seeded point, like basalt, and most have ${common} sides. Heights follow seeded noise.`,
+  describe: ({ count, common, lo, hi, jitter }) =>
+    `${count} Voronoi columns standing on the ground nearest seeded points, like basalt: most have ${common} sides (${Math.round(jitter * 100)}% grid jitter), with heights ranging from ${lo.toFixed(1)} to ${hi.toFixed(1)} units under rolling noise.`,
 
   name: () => 'Voronoi diagram',
 
@@ -42,6 +42,6 @@ export default {
     const counts = {};
     for (const c of cells) counts[c.sides] = (counts[c.sides] || 0) + 1;
     const common = Object.keys(counts).reduce((a, b) => (counts[b] > counts[a] ? b : a));
-    return { common: Number(common) };
+    return { count: cells.length, common: Number(common), lo: Math.min(...heights), hi: Math.max(...heights), jitter };
   },
 };
