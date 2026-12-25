@@ -14,7 +14,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { TAU, build, describeDesign, exportAnimatedSvg, exportSvg, fitDesign, pathData } from '../src/core/render.js';
-import { FRAME_IDS } from '../src/core/frame.js';
+import { DEFAULT_FRAME } from '../src/core/frame.js';
 
 const args = process.argv.slice(2);
 const file = args.find((a) => !a.startsWith('--') && !args[args.indexOf(a) - 1]?.startsWith('--'));
@@ -149,13 +149,12 @@ if (/NaN|undefined/.test(anim.svg)) fail('animated export is malformed');
 notes.push(`export: still ${(still.length / 1024).toFixed(0)} KB, animated ${anim.mode} ${(anim.svg.length / 1024).toFixed(0)} KB`);
 if (anim.svg.length > 3 * 1024 * 1024) fail(`animated export is ${(anim.svg.length / 1048576).toFixed(1)} MB at detail 5 (keep under 3 MB)`);
 
-if (design.framed) {
-  for (const f of FRAME_IDS) {
-    const r = build(design, 77, 5, 1, f);
-    if (!r.faces.length) fail(`frame ${f}: drew nothing`);
-  }
-  notes.push('framed: drew in every frame shape');
+const customFrame = { width: 480, height: 240, radius: 24, border: '#d317b1', borderWidth: 2, fill: true };
+const customStill = exportSvg(design, 77, 5, undefined, customFrame);
+if (!customStill.startsWith('<svg') || !customStill.includes('viewBox="0 0 480 240"') || !customStill.includes('clipPath') || /NaN|undefined/.test(customStill)) {
+  fail('custom rectangular frame export is malformed');
 }
+notes.push('frame: square and custom rounded/filled rectangle verified');
 
 console.log(`${design.id}: ${problems.length ? 'FAIL' : 'ok'}`);
 for (const n of notes) console.log(`  ${n}`);

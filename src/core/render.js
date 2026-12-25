@@ -1,27 +1,28 @@
 // Turns a design's faces into SVG: for the live cards, and as standalone files
 // for export. No design-specific code lives here.
 import { rng } from './geometry.js';
-import { HEIGHT, WIDTH, makeFrame } from './frame.js';
+import { DEFAULT_FRAME, HEIGHT, WIDTH, makeFrame, normalizeFrame } from './frame.js';
 
-export { HEIGHT, WIDTH };
+export { DEFAULT_FRAME, HEIGHT, WIDTH };
 // A loop lasts the design's own loopSeconds (10 by default) divided by speed.
 export const loopMs = (design, speed = 1) => ((design.loopSeconds ?? 10) * 1000) / (speed || 1);
 export const TAU = Math.PI * 2;
-const PAD = 28;
+const PAD = 24;
 const CORNER = 2.2;
 // Frames sampled to fit a looping drawing. 16 keeps every frame within about
 // 5 px of the padding (measured over 96 frames of every design), well
-// inside the 28 px margin, at a third of the cost of 48.
+// inside the margin, at a third of the cost of 48.
 const FIT_SAMPLES = 16;
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
-// Field designs (design.framed) also get a frame: the shape of ground they
-// sample and how it is shown. Other designs ignore the frame setting.
-export const frameFor = (design, frameId) => (design.framed ? makeFrame(frameId) : null);
+// Every design uses the universal rectangular frame config; field designs
+// (design.framed) also receive the ground-sampling frame object in draw().
+export const frameConfig = (frameInput) => normalizeFrame(frameInput);
+export const frameFor = (design, frameInput) => (design.framed ? makeFrame(frameInput) : null);
 
-export function build(design, seed, detail, time = 0, frameId) {
+export function build(design, seed, detail, time = 0, frameInput) {
   const faces = [];
-  const frame = frameFor(design, frameId);
+  const frame = frameFor(design, frameInput);
   // The seed is passed too, for designs that cache a slow simulation per seed.
   const facts = design.draw(faces, rng(seed), detail, time, seed, frame);
   return { faces, facts, frame };
@@ -62,15 +63,18 @@ export function facePath(points, rounded, open) {
   return `${d}Z`;
 }
 
-// Scale and offset that fit every given frame in the frame, so a looping
-// drawing keeps one size instead of zooming as its outline changes. A shaped
-// frame fits its own outline instead, and Fill runs to the edges.
-export function fit(frames, frame) {
+// Scale and offset that fit every given frame inside the target viewport.
+// When `fill` is true, scales the pattern up (`Math.max`) to fill 100% of the
+// frame edge-to-edge with zero padding; otherwise fits cleanly inside with pad.
+export function fit(frames, frameOrConfig) {
+  const cfg = normalizeFrame(frameOrConfig);
+  const W = cfg.width;
+  const H = cfg.height;
   let minX = Infinity;
   let maxX = -Infinity;
   let minY = Infinity;
   let maxY = -Infinity;
-  if (frame?.bounds) [minX, minY, maxX, maxY] = frame.bounds;
+  if (frameOrConfig?.bounds) [minX, minY, maxX, maxY] = frameOrConfig.bounds;
   else for (const faces of frames) {
     for (const f of faces) {
       const pad = f.dot ? f.rad || 0 : 0;
@@ -83,19 +87,25 @@ export function fit(frames, frame) {
     }
   }
   if (minX === Infinity) return null;
-  const pad = frame?.bleed ? 0 : PAD;
-  const k = Math.min((WIDTH - pad * 2) / (maxX - minX || 1), (HEIGHT - pad * 2) / (maxY - minY || 1));
-  return { k, ox: (WIDTH - (maxX - minX) * k) / 2 - minX * k, oy: (HEIGHT - (maxY - minY) * k) / 2 - minY * k };
+  const inset = cfg.showBorder && cfg.borderWidth > 0 ? cfg.borderWidth : 0;
+  const pad = cfg.fill ? 0 : Math.min(PAD, Math.min(W, H) * 0.1) + inset;
+  const availW = Math.max(1, W - pad * 2);
+  const availH = Math.max(1, H - pad * 2);
+  const spanX = maxX - minX || 1;
+  const spanY = maxY - minY || 1;
+  const baseK = cfg.fill ? Math.max(availW / spanX, availH / spanY) : Math.min(availW / spanX, availH / spanY);
+  const k = baseK * cfg.zoom;
+  return { k, ox: (W - spanX * k) / 2 - minX * k, oy: (H - spanY * k) / 2 - minY * k, width: W, height: H };
 }
 
 // The fit for a still drawing, or for every point in the loop when animated.
-export function fitDesign(design, seed, detail, loop, frameId) {
-  const frame = frameFor(design, frameId);
+export function fitDesign(design, seed, detail, loop, frameInput) {
+  const frame = frameFor(design, frameInput);
   if (frame?.bounds) return fit([], frame);
   const frames = loop
-    ? Array.from({ length: FIT_SAMPLES }, (_, i) => build(design, seed, detail, (i / FIT_SAMPLES) * TAU, frameId).faces)
-    : [build(design, seed, detail, 0, frameId).faces];
-  return fit(frames);
+    ? Array.from({ length: FIT_SAMPLES }, (_, i) => build(design, seed, detail, (i / FIT_SAMPLES) * TAU, frameInput).faces)
+    : [build(design, seed, detail, 0, frameInput).faces];
+  return fit(frames, frameInput);
 }
 
 // A face can have holes (a ring, say): more outlines, wound the other way
@@ -206,13 +216,29 @@ export const DEFAULT_STYLE = { line: '#d317b1', background: '#0e1011', transpare
 
 // Faces are always filled with the background colour, even when the file's
 // background is transparent, because the fill is what hides the lines behind.
-function svgOpen(style, label) {
+// A rounded/clipped frame wraps the drawing group in a <clipPath> and draws
+// the optional border on top so lines never bleed over the frame stroke.
+function svgFrame(style, label, frameInput) {
+  const cfg = normalizeFrame(frameInput);
+  const W = cfg.width;
+  const H = cfg.height;
+  const rx = Math.min(cfg.radius, Math.floor(Math.min(W, H) / 2));
   const width = Number(style.width) || DEFAULT_STYLE.width;
-  return [
-    `<svg xmlns="${SVG_NS}" viewBox="0 0 ${WIDTH} ${HEIGHT}" width="${WIDTH}" height="${HEIGHT}" role="img" aria-label="${label}">`,
-    style.transparent ? '' : `<rect width="${WIDTH}" height="${HEIGHT}" fill="${style.background}"/>`,
-    `<g fill="${style.background}" stroke="${style.line}" stroke-width="${width}" stroke-linejoin="round" stroke-linecap="round">`,
+  const needsClip = rx > 0 || cfg.fill || cfg.zoom > 1;
+  const rxAttr = rx > 0 ? ` rx="${rx}"` : '';
+  const open = [
+    `<svg xmlns="${SVG_NS}" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${label}">`,
+    needsClip ? `<defs><clipPath id="fig-frame"><rect width="${W}" height="${H}"${rxAttr}/></clipPath></defs>` : '',
+    style.transparent ? '' : `<rect width="${W}" height="${H}"${rxAttr} fill="${style.background}"/>`,
+    `<g${needsClip ? ' clip-path="url(#fig-frame)"' : ''} fill="${style.background}" stroke="${style.line}" stroke-width="${width}" stroke-linejoin="round" stroke-linecap="round">`,
   ].join('');
+  let borderEl = '';
+  if (cfg.showBorder && cfg.borderWidth > 0 && cfg.border) {
+    const bw = cfg.borderWidth;
+    const brx = Math.max(0, rx - bw / 2);
+    borderEl = `\n<rect x="${fmt2(bw / 2)}" y="${fmt2(bw / 2)}" width="${fmt2(W - bw)}" height="${fmt2(H - bw)}"${brx > 0 ? ` rx="${fmt2(brx)}"` : ''} fill="none" stroke="${cfg.border}" stroke-width="${fmt2(bw)}"/>`;
+  }
+  return { open, close: `</g>${borderEl}</svg>\n` };
 }
 
 function faceAttrs(f, style) {
@@ -242,27 +268,29 @@ function renderFaceEl(f, box, style, inner = '') {
   return inner ? `<path${faceAttrs(f, style)} d="${d}">${inner}</path>` : `<path${faceAttrs(f, style)} d="${d}"/>`;
 }
 
-export function exportSvg(design, seed, detail, style = DEFAULT_STYLE, frameId) {
-  const { faces, facts, frame } = build(design, seed, detail, 0, frameId);
-  const box = fit([faces], frame);
+export function exportSvg(design, seed, detail, style = DEFAULT_STYLE, frameInput) {
+  const { faces, facts, frame } = build(design, seed, detail, 0, frameInput);
+  const box = fit([faces], frame ?? frameInput);
   const label = `${design.name(facts)}, seed ${seed}`;
+  const { open, close } = svgFrame(style, label, frameInput);
   const els = box ? faces.map((f) => renderFaceEl(f, box, style)).join('\n') : '';
-  return `${svgOpen(style, label)}\n${els}\n</g></svg>\n`;
+  return `${open}\n${els}\n${close}`;
 }
 
 // An animated SVG that loops on its own with SMIL, no script needed. When every
 // frame has the same faces with the same shape of path (or dot circles), each
 // element animates smoothly between frames. Otherwise (cubes appearing and
 // disappearing, say) whole frames are swapped in turn.
-export function exportAnimatedSvg(design, seed, detail, style = DEFAULT_STYLE, { frames = 30, swapFrames = 24, speed = 1, frame: frameId } = {}) {
-  const { facts } = build(design, seed, detail, 0, frameId);
-  const box = fitDesign(design, seed, detail, true, frameId);
+export function exportAnimatedSvg(design, seed, detail, style = DEFAULT_STYLE, { frames = 30, swapFrames = 24, speed = 1, frame: frameInput } = {}) {
+  const { facts } = build(design, seed, detail, 0, frameInput);
+  const box = fitDesign(design, seed, detail, true, frameInput);
   const label = `${design.name(facts)}, seed ${seed}, animated`;
   const dur = `${+(loopMs(design, speed) / 1000).toFixed(2)}s`;
+  const { open, close } = svgFrame(style, label, frameInput);
   const shapeOf = (d) => d.replace(/-?[\d.]+/g, '#');
   const sample = (count) =>
     Array.from({ length: count }, (_, i) =>
-      build(design, seed, detail, (i / count) * TAU, frameId).faces.map((f) =>
+      build(design, seed, detail, (i / count) * TAU, frameInput).faces.map((f) =>
         f.dot ? { f, dot: dotData(f, box) } : { f, d: pathData(f, box) },
       ),
     );
@@ -312,7 +340,7 @@ export function exportAnimatedSvg(design, seed, detail, style = DEFAULT_STYLE, {
       }
       return renderFaceEl(p.f, box, style, inner);
     });
-    return { svg: `${svgOpen(style, label)}\n${els.join('\n')}\n</g></svg>\n`, mode: 'morph' };
+    return { svg: `${open}\n${els.join('\n')}\n${close}`, mode: 'morph' };
   }
 
   // A design whose faces re-sort can ask for more frames (design.swapFrames),
@@ -331,18 +359,19 @@ export function exportAnimatedSvg(design, seed, detail, style = DEFAULT_STYLE, {
     const els = frame.map((p) => renderFaceEl(p.f, box, style)).join('');
     return `<g visibility="${i === 0 ? 'visible' : 'hidden'}"><animate attributeName="visibility" calcMode="discrete" dur="${dur}" repeatCount="indefinite" ${show}/>${els}</g>`;
   });
-  return { svg: `${svgOpen(style, label)}\n${groups.join('\n')}\n</g></svg>\n`, mode: 'frames' };
+  return { svg: `${open}\n${groups.join('\n')}\n${close}`, mode: 'frames' };
 }
 
-// The part of the export's 320 × 270 frame a drawing covers, at time 0 or,
-// with `loop`, at any point in its loop: [x, y, width, height], with room
-// for the line width. Used to crop an export tightly to the drawing.
-export function drawingBounds(design, seed, detail, loop = false, frameId) {
-  const box = fitDesign(design, seed, detail, loop, frameId);
-  if (!box) return [0, 0, WIDTH, HEIGHT];
+// The part of the export's frame a drawing covers, at time 0 or, with `loop`,
+// at any point in its loop: [x, y, width, height], with room for the line width.
+// Used to crop hero exports tightly to the drawing.
+export function drawingBounds(design, seed, detail, loop = false, frameInput) {
+  const cfg = normalizeFrame(frameInput);
+  const box = fitDesign(design, seed, detail, loop, frameInput);
+  if (!box) return [0, 0, cfg.width, cfg.height];
   let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
   for (let i = 0; i < (loop ? 24 : 1); i++) {
-    for (const f of build(design, seed, detail, (i / 24) * TAU, frameId).faces) {
+    for (const f of build(design, seed, detail, (i / 24) * TAU, frameInput).faces) {
       const pad = f.dot ? (f.rad || 0) * box.k : 0;
       for (const [x, y] of f.p) {
         const X = x * box.k + box.ox;

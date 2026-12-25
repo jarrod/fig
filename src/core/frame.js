@@ -1,104 +1,75 @@
-// Frames for field designs: designs that sample a patch of ground (a noise
-// field, a wave sum, a chemical grid) rather than drawing one free object.
-// Diamond is the original isometric view of a square of ground. The others look
-// straight down at a ground patch the shape of the frame, and clip every line
-// to it, so the field fills the shape instead of being cut from the diamond.
-import { project } from './geometry.js';
+// Universal rectangular/square frame for every design in Fig.
+//
+// Every design can be framed in a configurable rectangle (default 320 × 320
+// square) with custom width, height, corner radius, border colour/width, and
+// a `fill` mode that scales the pattern edge-to-edge to fill the frame.
+//
+// Field designs (design.framed) also sample a ground patch matching the
+// frame's aspect ratio, so they fill wide or tall frames natively.
 
-// The card's drawing area, in the same units as the SVG viewBox.
+// Card gallery default dimensions.
 export const WIDTH = 320;
 export const HEIGHT = 270;
 
-const SIDE = 12; // The ground square the field designs were written for.
-const HEX = 6.5; // Hexagon corner radius.
+const SIDE = 12; // Base ground span for field designs.
 
-function hexagon() {
-  const cx = HEX;
-  const cy = (HEX * Math.sqrt(3)) / 2;
-  return Array.from({ length: 6 }, (_, i) => [cx + HEX * Math.cos((i * Math.PI) / 3), cy + HEX * Math.sin((i * Math.PI) / 3)]);
-}
-const rectangle = (w, h) => [
-  [0, 0],
-  [w, 0],
-  [w, h],
-  [0, h],
-];
-
-const SHAPES = {
-  diamond: { label: 'Diamond', w: SIDE, h: SIDE, iso: true, where: 'on a square 12 units across' },
-  fill: {
-    label: 'Fill',
-    w: (SIDE * WIDTH) / HEIGHT,
-    h: SIDE,
-    bleed: true,
-    polygon: rectangle((SIDE * WIDTH) / HEIGHT, SIDE),
-    where: 'across a rectangle 14 by 12 units, edge to edge',
-  },
-  square: { label: 'Square', w: SIDE, h: SIDE, polygon: rectangle(SIDE, SIDE), where: 'on a square 12 units across, seen from above' },
-  circle: { label: 'Circle', w: SIDE, h: SIDE, circle: [SIDE / 2, SIDE / 2, SIDE / 2], where: 'in a circle 12 units across' },
-  hexagon: { label: 'Hexagon', w: 2 * HEX, h: HEX * Math.sqrt(3), polygon: hexagon(), where: 'in a hexagon 13 units across' },
+export const DEFAULT_FRAME = {
+  width: 320,
+  height: 320,
+  radius: 0,
+  showBorder: true,
+  border: '#2b2f36',
+  borderWidth: 1,
+  fill: false,
+  zoom: 1,
 };
 
-export const FRAME_IDS = Object.keys(SHAPES);
-export const DEFAULT_FRAME = 'diamond';
-export const frameLabel = (id) => (SHAPES[id] ?? SHAPES[DEFAULT_FRAME]).label;
-export const isFrame = (id) => Object.hasOwn(SHAPES, id ?? '');
+const clamp = (v, lo, hi, fallback) => (Number.isFinite(Number(v)) ? Math.min(hi, Math.max(lo, Number(v))) : fallback);
+const isHex = (v) => /^#[0-9a-f]{6}$/i.test(v ?? '');
 
-// A convex polygon as half-planes n·p <= c, each facing out from the centre.
-function halfPlanes(poly) {
-  const cx = poly.reduce((s, p) => s + p[0], 0) / poly.length;
-  const cy = poly.reduce((s, p) => s + p[1], 0) / poly.length;
-  return poly.map((p, i) => {
-    const q = poly[(i + 1) % poly.length];
-    let nx = q[1] - p[1];
-    let ny = p[0] - q[0];
-    let c = nx * p[0] + ny * p[1];
-    if (nx * cx + ny * cy > c) [nx, ny, c] = [-nx, -ny, -c];
-    return [nx, ny, c];
-  });
+// Normalises any frame input (object, undefined, or legacy string) into a clean
+// frame config with safe bounds.
+export function normalizeFrame(input, fallback = DEFAULT_FRAME) {
+  if (!input || typeof input !== 'object') return { ...fallback };
+  const width = Math.round(clamp(input.width, 160, 800, fallback.width));
+  const height = Math.round(clamp(input.height, 160, 800, fallback.height));
+  const maxRadius = Math.floor(Math.min(width, height) / 2);
+  const radius = Math.round(clamp(input.radius, 0, maxRadius, fallback.radius));
+  const borderWidth = +clamp(input.borderWidth, 0, 8, fallback.borderWidth).toFixed(1);
+  const showBorder = input.showBorder !== undefined ? Boolean(input.showBorder) : borderWidth > 0;
+  const border = isHex(input.border) ? input.border : fallback.border;
+  const fill = Boolean(input.fill ?? fallback.fill);
+  const zoom = +clamp(input.zoom, 0.25, 8, fallback.zoom).toFixed(2);
+  return { width, height, radius, showBorder, border, borderWidth, fill, zoom };
 }
 
-// The part of segment a→b inside the shape, as [t0, t1] along it, or null.
-function segmentClipper(shape) {
-  if (shape.circle) {
-    const [cx, cy, r] = shape.circle;
-    return (a, b) => {
-      const dx = b[0] - a[0];
-      const dy = b[1] - a[1];
-      const fx = a[0] - cx;
-      const fy = a[1] - cy;
-      const A = dx * dx + dy * dy;
-      const B = 2 * (fx * dx + fy * dy);
-      const C = fx * fx + fy * fy - r * r;
-      if (A < 1e-12) return C <= 0 ? [0, 1] : null;
-      const disc = B * B - 4 * A * C;
-      if (disc <= 0) return null;
-      const s = Math.sqrt(disc);
-      const t0 = Math.max(0, (-B - s) / (2 * A));
-      const t1 = Math.min(1, (-B + s) / (2 * A));
-      return t0 < t1 ? [t0, t1] : null;
-    };
-  }
-  const planes = halfPlanes(shape.polygon);
+// Clips a segment a→b to the rectangle [0, w] × [0, h], returning [t0, t1] or null.
+function rectClipper(w, h) {
   return (a, b) => {
     let t0 = 0;
     let t1 = 1;
     const dx = b[0] - a[0];
     const dy = b[1] - a[1];
-    for (const [nx, ny, c] of planes) {
-      const num = c - (nx * a[0] + ny * a[1]);
-      const den = nx * dx + ny * dy;
-      if (Math.abs(den) < 1e-12) {
-        if (num < 0) return null;
-      } else if (den > 0) t1 = Math.min(t1, num / den);
-      else t0 = Math.max(t0, num / den);
-      if (t0 > t1) return null;
+    for (const [d, s0, hi] of [
+      [dx, a[0], w],
+      [dy, a[1], h],
+    ]) {
+      if (Math.abs(d) < 1e-12) {
+        if (s0 < 0 || s0 > hi) return null;
+        continue;
+      }
+      let ta = -s0 / d;
+      let tb = (hi - s0) / d;
+      if (ta > tb) [ta, tb] = [tb, ta];
+      t0 = Math.max(t0, ta);
+      t1 = Math.min(t1, tb);
+      if (t0 >= t1) return null;
     }
     return [t0, t1];
   };
 }
 
-// Cuts a polyline into the runs that lie inside the shape.
+// Cuts a polyline into the runs that lie inside the clipper.
 export function clipPolyline(points, clip) {
   const runs = [];
   let run = null;
@@ -127,29 +98,29 @@ export function clipPolyline(points, clip) {
   return runs.filter((r) => r.length > 1);
 }
 
-// What a field design draws with: the ground patch to sample (0..w by 0..h),
-// how to turn a ground point into a drawing point, and how to add a line.
-export function makeFrame(id = DEFAULT_FRAME) {
-  const shape = SHAPES[id] ?? SHAPES[DEFAULT_FRAME];
-  const { w, h, iso, bleed = false, where } = shape;
-  const clip = iso ? null : segmentClipper(shape);
+// Builds the ground patch + viewport geometry for any frame config.
+// Field designs (design.framed) sample (0..w, 0..h) matching the frame's aspect
+// ratio so lines fill rectangular frames natively without stretching.
+export function makeFrame(input) {
+  const cfg = normalizeFrame(input);
+  const ratio = cfg.width / cfg.height;
+  // Keep ground area close to SIDE² across wide/tall frames so line density
+  // and grid resolution stay balanced and fast.
+  const w = SIDE * Math.sqrt(ratio);
+  const h = SIDE / Math.sqrt(ratio);
+  const clip = rectClipper(w, h);
+  const shapeWord = cfg.width === cfg.height ? `a ${cfg.width}×${cfg.height} square` : `a ${cfg.width}×${cfg.height} rectangle`;
   return {
-    id: SHAPES[id] ? id : DEFAULT_FRAME,
+    ...cfg,
     w,
     h,
-    iso: Boolean(iso),
-    bleed,
-    where,
-    // Ground area against the original 12 × 12 square, for keeping line density.
+    iso: false,
+    bleed: cfg.fill,
+    where: `across ${shapeWord}`,
     scale: (w * h) / (SIDE * SIDE),
-    // The frame's own outline sets the fit, so the shape is the same every seed.
-    bounds: iso ? null : [0, 0, w, h],
-    to: iso ? project : (x, y) => [x, y],
+    bounds: [0, 0, w, h],
+    to: (x, y) => [x, y],
     push(out, face) {
-      if (!clip) {
-        out.push(face);
-        return;
-      }
       for (const p of clipPolyline(face.p, clip)) out.push({ ...face, p });
     },
   };

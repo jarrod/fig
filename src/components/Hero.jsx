@@ -8,6 +8,7 @@ import { DESIGN, DESIGNS } from '@/designs/index.js';
 import { drawingBounds, exportAnimatedSvg, exportSvg } from '@/core/render.js';
 
 const STYLE = { line: '#d317b1', background: '#111316', transparent: true, width: 1.05 };
+const HERO_FRAME = { width: 320, height: 270, radius: 0, borderWidth: 0, fill: false };
 const HOLD_MS = 5600;
 const FADE_MS = 1100;
 
@@ -26,11 +27,11 @@ function buildSlideSvg(item) {
   const key = `${item.form}:${item.seed}:${item.detail}:${item.speed}:${reducedMotion ? 1 : 0}`;
   if (svgCache.has(key)) return svgCache.get(key);
   const design = DESIGN[item.form];
-  const view = drawingBounds(design, item.seed, item.detail, true);
+  const view = drawingBounds(design, item.seed, item.detail, true, HERO_FRAME);
   const svg = (
     reducedMotion
-      ? exportSvg(design, item.seed, item.detail, STYLE)
-      : exportAnimatedSvg(design, item.seed, item.detail, STYLE, { speed: item.speed }).svg
+      ? exportSvg(design, item.seed, item.detail, STYLE, HERO_FRAME)
+      : exportAnimatedSvg(design, item.seed, item.detail, STYLE, { speed: item.speed, frame: HERO_FRAME }).svg
   )
     .replace(/viewBox="[^"]*"/, `viewBox="${view.join(' ')}"`)
     .replace('<svg ', '<svg preserveAspectRatio="xMidYMid meet" ');

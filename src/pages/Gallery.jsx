@@ -9,10 +9,8 @@ import { KindPicker } from '@/components/KindPicker';
 import { DESIGNS } from '@/designs/index.js';
 import { Link } from '@/lib/router';
 
-// The gallery's fixed settings. Field designs fill the card edge to edge;
-// the others ignore the frame.
+// The gallery's fixed detail level.
 const DETAIL = 5;
-const FRAME = 'fill';
 
 const randomSeed = () => 1 + Math.floor(Math.random() * 9998);
 
@@ -35,8 +33,8 @@ const KIND_COUNTS = {
 };
 let savedKind = 'all';
 
-// Links carry the seed, and the frame for field designs, over to the design page.
-const hrefFor = (design, seed) => `?d=${design.id}&seed=${seed}&detail=${DETAIL}${design.framed ? `&frame=${FRAME}` : ''}`;
+// Links carry the seed over to the design page.
+const hrefFor = (design, seed) => `?d=${design.id}&seed=${seed}&detail=${DETAIL}`;
 
 
 export default function Gallery() {
@@ -102,7 +100,7 @@ export default function Gallery() {
                 aria-label={`Open ${design.id}, seed ${seed}`}
                 className="block h-full rounded-xl outline-none transition hover:brightness-125 focus-visible:ring-3 focus-visible:ring-ring/50"
               >
-                <GenCard form={design.id} seed={seed} detail={DETAIL} fig={`0.${i + 1}`} frame={FRAME} animate="hover" />
+                <GenCard form={design.id} seed={seed} detail={DETAIL} fig={`0.${i + 1}`} animate="hover" />
               </Link>
               <Button
                 variant="outline"

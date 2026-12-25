@@ -1,5 +1,6 @@
-// One design's page: a large live preview, seed and style controls, and export.
-// Every setting is kept in the URL, so a page can be shared as it looks.
+// One design's page: a live preview inside a configurable square/rectangular
+// frame, seed/frame/style controls, and SVG export. Every setting lives in the
+// URL so a page can be shared exactly as it looks.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeftIcon, ArrowRightIcon, ChevronDownIcon, CopyIcon, DicesIcon, DownloadIcon, FilmIcon, LoaderIcon } from 'lucide-react';
 import { toast } from 'sonner';
@@ -18,9 +19,8 @@ import { Label } from '@/components/ui/label';
 import { Separator } from '@/components/ui/separator';
 import { Slider } from '@/components/ui/slider';
 import { Switch } from '@/components/ui/switch';
-import { FramePicker } from '@/components/FramePicker';
 import { SiteBar } from '@/components/SiteBar';
-import { DEFAULT_FRAME, isFrame } from '@/core/frame.js';
+import { DEFAULT_FRAME, normalizeFrame } from '@/core/frame.js';
 import { cn } from '@/lib/utils';
 import { DESIGNS } from '@/designs/index.js';
 import { Link } from '@/lib/router';
@@ -44,12 +44,22 @@ const randomSeed = () => 1 + Math.floor(Math.random() * 9998);
 function readSettings(params) {
   // A missing parameter must fall back to its default, not read as 0.
   const num = (key) => (params.has(key) && params.get(key) !== '' ? Number(params.get(key)) : NaN);
+  const fbw = num('fbw');
+  const frame = normalizeFrame({
+    width: num('fw'),
+    height: num('fh'),
+    radius: num('fr'),
+    showBorder: params.get('fbw') === '0' ? false : true,
+    border: params.get('fb'),
+    borderWidth: fbw === 0 ? DEFAULT_FRAME.borderWidth : fbw,
+    zoom: num('scale'),
+  });
   return {
     seed: Math.round(clamp(num('seed'), 1, 99999, randomSeed())),
     detail: Math.round(clamp(num('detail'), 1, 10, 5)),
     animate: params.get('animate') !== '0',
-    frame: isFrame(params.get('frame')) ? params.get('frame') : DEFAULT_FRAME,
     speed: clamp(num('speed'), 0.25, 2, 1),
+    frame,
     style: {
       line: isColour(params.get('line')) ? params.get('line') : DEFAULT_STYLE.line,
       background: isColour(params.get('bg')) ? params.get('bg') : DEFAULT_STYLE.background,
@@ -63,7 +73,16 @@ function writeUrl(design, s) {
   const params = new URLSearchParams({ d: design.id, seed: s.seed, detail: s.detail });
   if (!s.animate) params.set('animate', '0');
   if (s.speed !== 1) params.set('speed', s.speed);
-  if (design.framed && s.frame !== DEFAULT_FRAME) params.set('frame', s.frame);
+  if (s.frame.width !== DEFAULT_FRAME.width) params.set('fw', s.frame.width);
+  if (s.frame.height !== DEFAULT_FRAME.height) params.set('fh', s.frame.height);
+  if (s.frame.radius !== DEFAULT_FRAME.radius) params.set('fr', s.frame.radius);
+  if (!s.frame.showBorder) {
+    params.set('fbw', '0');
+  } else {
+    if (s.frame.border !== DEFAULT_FRAME.border) params.set('fb', s.frame.border);
+    if (s.frame.borderWidth !== DEFAULT_FRAME.borderWidth) params.set('fbw', s.frame.borderWidth);
+  }
+  if (s.frame.zoom !== DEFAULT_FRAME.zoom) params.set('scale', s.frame.zoom);
   if (s.style.line !== DEFAULT_STYLE.line) params.set('line', s.style.line);
   if (s.style.background !== DEFAULT_STYLE.background) params.set('bg', s.style.background);
   if (s.style.transparent) params.set('t', '1');
@@ -104,22 +123,48 @@ function SliderRow({ label, value, min, max, step, format = (v) => v, onChange }
         <div className="min-w-0 flex-1">
           <Slider aria-labelledby={id} min={min} max={max} step={step} value={[value]} onValueChange={([v]) => onChange(v)} />
         </div>
-        <span className="w-10 shrink-0 text-right text-sm tabular-nums">{format(value)}</span>
+        <span className="w-12 shrink-0 text-right font-mono text-xs tabular-nums">{format(value)}</span>
       </div>
     </Row>
   );
 }
 
+// Colour picker paired with an inline hex field so colour editing works even in
+// embedded browsers where native OS colour dialogs don't open.
 function ColourRow({ label, id, value, onChange }) {
+  const [draft, setDraft] = useState(value);
+  useEffect(() => setDraft(value), [value]);
+  const commit = (raw) => {
+    const clean = raw.trim().startsWith('#') ? raw.trim() : `#${raw.trim()}`;
+    if (isColour(clean)) onChange(clean.toLowerCase());
+    else setDraft(value);
+  };
   return (
     <Row label={label} htmlFor={id}>
-      <input
-        id={id}
-        type="color"
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-        className="h-8 w-11 cursor-pointer rounded-md border border-input bg-transparent p-1"
-      />
+      <div className="flex items-center gap-2">
+        <Input
+          aria-label={`${label} hex`}
+          value={draft}
+          maxLength={7}
+          spellCheck={false}
+          onChange={(e) => {
+            const v = e.target.value;
+            setDraft(v);
+            const clean = v.trim().startsWith('#') ? v.trim() : `#${v.trim()}`;
+            if (isColour(clean)) onChange(clean.toLowerCase());
+          }}
+          onBlur={() => commit(draft)}
+          onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+          className="h-8 w-20 px-2 font-mono text-xs"
+        />
+        <input
+          id={id}
+          type="color"
+          value={value}
+          onChange={(event) => onChange(event.target.value)}
+          className="h-8 w-9 cursor-pointer rounded-md border border-input bg-transparent p-1"
+        />
+      </div>
     </Row>
   );
 }
@@ -137,10 +182,9 @@ export default function Designer({ design, params }) {
   const [s, setS] = useState(() => readSettings(params));
   const [building, setBuilding] = useState(false);
   const preview = useRef(null);
-  // On wide screens the drawing's panel is as tall as the control panel
-  // beside it; the drawing is centred in it at its own proportions.
   const panel = useRef(null);
   const [panelHeight, setPanelHeight] = useState(0);
+
   useEffect(() => {
     const wide = matchMedia('(min-width: 1024px)');
     const measure = () => setPanelHeight(wide.matches ? panel.current.offsetHeight : 0);
@@ -152,8 +196,11 @@ export default function Designer({ design, params }) {
       wide.removeEventListener('change', measure);
     };
   }, []);
+
   const set = (patch) => setS((prev) => ({ ...prev, ...patch }));
   const setStyle = (patch) => setS((prev) => ({ ...prev, style: { ...prev.style, ...patch } }));
+  const setFrame = (patch) =>
+    setS((prev) => ({ ...prev, frame: normalizeFrame({ ...prev.frame, ...patch }) }));
 
   const index = DESIGNS.indexOf(design);
   const prev = DESIGNS[(index - 1 + DESIGNS.length) % DESIGNS.length];
@@ -163,6 +210,7 @@ export default function Designer({ design, params }) {
     const { faces, facts } = build(design, s.seed, s.detail, 0, s.frame);
     return { name: design.name(facts), description: describeDesign(design, facts, faces.length), faceCount: faces.length };
   }, [design, s.seed, s.detail, s.frame]);
+
   const svg = useMemo(
     () => exportSvg(design, s.seed, s.detail, s.style, s.frame),
     [design, s.seed, s.detail, s.style, s.frame],
@@ -174,7 +222,7 @@ export default function Designer({ design, params }) {
     document.title = `${name} · Fig`;
   }, [name]);
 
-  // Animate the preview by moving the existing paths each frame.
+  // Animate the preview by updating the existing paths/circles inside <svg><g>.
   useEffect(() => {
     const group = preview.current?.querySelector('svg > g');
     if (!s.animate || reducedMotion.matches || !group || !faceCount) return;
@@ -188,8 +236,11 @@ export default function Designer({ design, params }) {
     return () => cancelAnimationFrame(frame);
   }, [design, s.seed, s.detail, s.frame, s.animate, s.style, svg, faceCount, loopLength]);
 
-  const frameTag = design.framed && s.frame !== DEFAULT_FRAME ? `-${s.frame}` : '';
-  const filename = (suffix = '') => `${design.id}-${s.seed}${frameTag}${suffix}.svg`;
+  const dimTag =
+    s.frame.width !== DEFAULT_FRAME.width || s.frame.height !== DEFAULT_FRAME.height
+      ? `-${s.frame.width}x${s.frame.height}`
+      : '';
+  const filename = (suffix = '') => `${design.id}-${s.seed}${dimTag}${suffix}.svg`;
 
   const downloadStill = () => {
     download(svg, filename());
@@ -207,7 +258,6 @@ export default function Designer({ design, params }) {
 
   const downloadAnimated = () => {
     setBuilding(true);
-    // Let the button repaint before the (sometimes slow) build.
     setTimeout(() => {
       const { svg: animated, mode } = exportAnimatedSvg(design, s.seed, s.detail, s.style, { speed: s.speed, frame: s.frame });
       download(animated, filename('-animated'));
@@ -220,9 +270,10 @@ export default function Designer({ design, params }) {
     }, 30);
   };
 
+  const maxRadius = Math.floor(Math.min(s.frame.width, s.frame.height) / 2);
+
   return (
     <>
-      {/* The stage's soft spotlight, as on the home page, in the dark theme. */}
       <div
         aria-hidden="true"
         className="pointer-events-none absolute inset-x-0 top-0 -z-10 hidden h-[480px] dark:block"
@@ -231,9 +282,6 @@ export default function Designer({ design, params }) {
 
       <SiteBar className="-mt-4 mb-6" />
 
-      {/* The design's own header: its label, name and description, with a
-          pager through the collection. Links styled as buttons stay real
-          links: shadcn's Base UI Button would give them role="button". */}
       <header className="mb-6 flex flex-wrap items-end justify-between gap-x-8 gap-y-4">
         <div className="min-w-0">
           <p className="font-mono text-xs text-muted-foreground">
@@ -265,21 +313,36 @@ export default function Designer({ design, params }) {
         </nav>
       </header>
 
-      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
-        <div>
+      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_336px]">
+        <div
+          className="flex min-h-[420px] flex-col items-center justify-center gap-4 overflow-hidden rounded-xl border border-white/[0.07] bg-[#0a0c0e] p-6 sm:p-8"
+          style={panelHeight ? { minHeight: panelHeight } : undefined}
+        >
+          {/* Only this inner frame box is exported as the SVG. Checkerboard and
+              faint crop guide stay strictly inside the frame bounds. */}
           <div
             ref={preview}
             className={cn(
-              'overflow-hidden rounded-xl border [&_svg]:block [&_svg]:w-full [&_path.line]:fill-none',
-              panelHeight ? '[&_svg]:h-full' : '[&_svg]:h-auto',
+              'flex max-h-[620px] max-w-full items-center justify-center overflow-hidden [&_path.line]:fill-none [&_svg]:block [&_svg]:h-full [&_svg]:w-full',
               s.style.transparent &&
-                'bg-white bg-[length:16px_16px] bg-[position:0_0,8px_8px] [background-image:linear-gradient(45deg,#e4e4e0_25%,transparent_25%,transparent_75%,#e4e4e0_75%),linear-gradient(45deg,#e4e4e0_25%,transparent_25%,transparent_75%,#e4e4e0_75%)]',
+                'bg-[#1e2228] bg-[length:16px_16px] bg-[position:0_0,8px_8px] [background-image:linear-gradient(45deg,#14171c_25%,transparent_25%,transparent_75%,#14171c_75%),linear-gradient(45deg,#14171c_25%,transparent_25%,transparent_75%,#14171c_75%)]',
+              !s.frame.showBorder && s.style.transparent && 'outline-1 outline-dashed outline-white/20',
             )}
-            // The panel's own colour matches the drawing's, so the space
-            // either side of a drawing narrower than the panel blends in.
-            style={panelHeight ? { height: panelHeight, ...(s.style.transparent ? {} : { backgroundColor: s.style.background }) } : undefined}
+            style={{
+              width: `${Math.min(620, Math.round(s.frame.width * 1.65))}px`,
+              aspectRatio: `${s.frame.width} / ${s.frame.height}`,
+              borderRadius:
+                s.frame.radius > 0
+                  ? `${((s.frame.radius / s.frame.width) * 100).toFixed(3)}% / ${((s.frame.radius / s.frame.height) * 100).toFixed(3)}%`
+                  : undefined,
+            }}
             dangerouslySetInnerHTML={{ __html: svg }}
           />
+          <p className="font-mono text-[11px] text-white/40 tabular-nums">
+            Exported SVG · {s.frame.width} × {s.frame.height} px
+            {s.style.transparent ? ' · transparent' : ''}
+            {!s.frame.showBorder ? ' · no border' : ''}
+          </p>
         </div>
 
         <Card ref={panel}>
@@ -303,21 +366,16 @@ export default function Designer({ design, params }) {
                   </Button>
                 </div>
               </Row>
-              <Row label="Frame" id="frame-label">
-                <FramePicker
-                  aria-labelledby="frame-label"
-                  value={design.framed ? s.frame : DEFAULT_FRAME}
-                  onChange={(frame) => set({ frame })}
-                  disabled={!design.framed}
-                />
-              </Row>
-              {!design.framed && (
-                <p className="text-xs text-muted-foreground">
-                  This design draws one free shape, so it keeps its own outline. Frames apply to designs that sample a
-                  patch of ground.
-                </p>
-              )}
               <SliderRow label="Detail" value={s.detail} min={1} max={10} step={1} onChange={(detail) => set({ detail })} />
+              <SliderRow
+                label="Scale"
+                value={s.frame.zoom}
+                min={0.25}
+                max={8}
+                step={0.05}
+                format={(v) => `${v.toFixed(2)}×`}
+                onChange={(zoom) => setFrame({ zoom })}
+              />
               <Row label="Animate" htmlFor="animate">
                 <Switch id="animate" checked={s.animate} onCheckedChange={(animate) => set({ animate })} />
               </Row>
@@ -337,27 +395,95 @@ export default function Designer({ design, params }) {
 
             <Separator />
 
-            <Section title="Style">
-              <ColourRow label="Line colour" id="line" value={s.style.line} onChange={(line) => setStyle({ line })} />
-              <ColourRow
-                label="Background"
-                id="background"
-                value={s.style.background}
-                onChange={(background) => setStyle({ background })}
+            <Section title="Frame">
+              <SliderRow
+                label="Width"
+                value={s.frame.width}
+                min={160}
+                max={640}
+                step={10}
+                format={(v) => `${v}px`}
+                onChange={(width) => setFrame({ width })}
               />
-              <Row label="Transparent background" htmlFor="transparent">
+              <SliderRow
+                label="Height"
+                value={s.frame.height}
+                min={160}
+                max={640}
+                step={10}
+                format={(v) => `${v}px`}
+                onChange={(height) => setFrame({ height })}
+              />
+              <SliderRow
+                label="Corner radius"
+                value={s.frame.radius}
+                min={0}
+                max={maxRadius}
+                step={2}
+                format={(v) => `${v}px`}
+                onChange={(radius) => setFrame({ radius })}
+              />
+              <Row label="Border" htmlFor="frame-border">
                 <Switch
-                  id="transparent"
-                  checked={s.style.transparent}
-                  onCheckedChange={(transparent) => setStyle({ transparent })}
+                  id="frame-border"
+                  checked={s.frame.showBorder}
+                  onCheckedChange={(showBorder) => setFrame({ showBorder })}
                 />
               </Row>
+              {s.frame.showBorder && (
+                <>
+                  <ColourRow
+                    label="Border colour"
+                    id="border"
+                    value={s.frame.border}
+                    onChange={(border) => setFrame({ border })}
+                  />
+                  <SliderRow
+                    label="Border width"
+                    value={s.frame.borderWidth}
+                    min={0.5}
+                    max={8}
+                    step={0.5}
+                    format={(v) => `${v}px`}
+                    onChange={(borderWidth) => setFrame({ borderWidth })}
+                  />
+                </>
+              )}
+              <Row label="Background" htmlFor="frame-bg">
+                <Switch
+                  id="frame-bg"
+                  checked={!s.style.transparent}
+                  onCheckedChange={(on) => setStyle({ transparent: !on })}
+                />
+              </Row>
+              {!s.style.transparent && (
+                <ColourRow
+                  label="Background colour"
+                  id="background"
+                  value={s.style.background}
+                  onChange={(background) => setStyle({ background })}
+                />
+              )}
               {s.style.transparent && (design.kind === 'solid' || design.kind === 'shape') && (
                 <p className="text-xs text-muted-foreground">
-                  Solid shapes stay filled with the background colour, because the fill is what hides the lines behind
-                  them.
+                  Solid faces keep an opaque fill so hidden lines stay occluded behind them.
                 </p>
               )}
+              <Button
+                variant="outline"
+                onClick={() => {
+                  setFrame({ ...DEFAULT_FRAME, zoom: s.frame.zoom });
+                  setStyle({ background: DEFAULT_STYLE.background, transparent: false });
+                }}
+              >
+                Reset frame
+              </Button>
+            </Section>
+
+            <Separator />
+
+            <Section title="Style">
+              <ColourRow label="Line colour" id="line" value={s.style.line} onChange={(line) => setStyle({ line })} />
               <SliderRow
                 label="Line width"
                 value={s.style.width}
@@ -367,7 +493,10 @@ export default function Designer({ design, params }) {
                 format={(v) => v.toFixed(2)}
                 onChange={(width) => setStyle({ width })}
               />
-              <Button variant="outline" onClick={() => set({ style: { ...DEFAULT_STYLE } })}>
+              <Button
+                variant="outline"
+                onClick={() => setStyle({ line: DEFAULT_STYLE.line, width: DEFAULT_STYLE.width })}
+              >
                 Reset style
               </Button>
             </Section>
@@ -375,7 +504,6 @@ export default function Designer({ design, params }) {
             <Separator />
 
             <Section title="Export">
-              {/* The usual export is one click; the others are in the menu. */}
               <ButtonGroup className="w-full">
                 <Button onClick={downloadStill} className="flex-1">
                   <DownloadIcon data-icon="inline-start" />
