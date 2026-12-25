@@ -141,10 +141,11 @@ export function createRenderer(post) {
     },
 
     // Build the still drawing, its text and its fit. The heavy part.
-    init({ id, gen, form, seed, detail, frame, speed, animate, style, now }) {
+    init({ id, gen, form, seed, detail, speed, animate, style, now }) {
       const card = cards.get(id);
       if (!card) return;
       const design = DESIGN[form] ?? DESIGNS[0];
+      const frame = { width: WIDTH, height: HEIGHT, radius: 0, borderWidth: 0, fill: Boolean(design.framed) };
       const { faces, facts } = build(design, seed, detail, 0, frame);
       Object.assign(card, {
         design,
